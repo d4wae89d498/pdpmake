@@ -2,6 +2,7 @@
  * Parse a makefile
  */
 #include "make.h"
+#include "seal/config.h"
 #include <glob.h>
 
 int lineno;	// Physical line number in file
@@ -1338,11 +1339,63 @@ input(FILE *fd, int ilevel)
 		lib = NULL;
 #endif
 
-		// Create list of commands
+		// Create list of commands or parse a .SEAL block
 		startno = dispno;
-		while ((str2 = readline(fd, TRUE)) && *str2 == '\t') {
-			cp = newcmd(process_command(str2), cp);
-			free(str2);
+
+		/* Detect .SEAL or .SEAL.<target> before consuming command lines */
+		bool is_seal_block = FALSE;
+		char *seal_targetname = NULL;
+		{
+			char *peek = xstrdup(expanded);
+			char *pt = peek;
+			char *first = gettok(&pt);
+			if (first) {
+				if (strcmp(first, ".SEAL") == 0) {
+					is_seal_block = TRUE;
+				} else if (strncmp(first, ".SEAL.", 6) == 0) {
+					is_seal_block = TRUE;
+					seal_targetname = xstrdup(first + 6);
+				}
+			}
+			free(peek);
+		}
+
+		if (is_seal_block) {
+			struct seal_config *cfg = seal_config_create();
+			while ((str2 = readline(fd, TRUE)) && *str2 == '\t') {
+				process_command(str2);
+				char *line = str2 + 1; /* skip leading tab */
+				/* Find ':' separator (skip macro expansions) */
+				char *col = find_char(line, ':');
+				if (!col) {
+					error("malformed .SEAL directive");
+				}
+				*col++ = '\0';
+				/* Trim leading/trailing blanks from key */
+				char *key = line;
+				while (isblank(*key)) key++;
+				char *kend = col - 1;
+				while (kend > key && isblank(*(kend - 1))) *(--kend) = '\0';
+				/* Trim leading blanks from value */
+				char *val = col;
+				while (isblank(*val)) val++;
+				/* Expand macros in value */
+				char *expval = expand_macros(val, FALSE);
+				seal_config_add(cfg, key, expval);
+				free(expval);
+				free(str2);
+			}
+			if (seal_targetname) {
+				seal_registry_add(seal_targetname, cfg);
+				free(seal_targetname);
+			} else {
+				seal_registry_add(NULL, cfg);
+			}
+		} else {
+			while ((str2 = readline(fd, TRUE)) && *str2 == '\t') {
+				cp = newcmd(process_command(str2), cp);
+				free(str2);
+			}
 		}
 		dispno = startno;
 
@@ -1397,6 +1450,12 @@ input(FILE *fd, int ilevel)
 					firstname = np;
 				}
 				addrule(np, dp, cp, dbl);
+				/* Attach any parsed SEAL config to this target (per-target or global) */
+				{
+					struct seal_config *scfg = seal_registry_get(np->n_name);
+					if (scfg)
+						np->n_seal = scfg;
+				}
 				count++;
 			}
 #if ENABLE_FEATURE_MAKE_EXTENSIONS

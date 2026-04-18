@@ -21,6 +21,7 @@
  */
 #include "make.h"
 #include "seal/manifest.h"
+#include "seal/config.h"
 
 uint32_t opts;
 const char *myname;
@@ -33,6 +34,7 @@ char *seal_verify_lock_path = NULL;
 char *seal_mode = NULL;
 char *seal_missing = NULL;
 bool seal_redact_witnesses = FALSE;
+bool dump_seal = FALSE;
 #endif
 #if ENABLE_FEATURE_MAKE_POSIX_2024
 char *numjobs = NULL;
@@ -495,6 +497,8 @@ process_long_options(int *pargc, char ***pargv)
 			}
 		} else if (strcmp(a, "--redact-witnesses") == 0) {
 			seal_redact_witnesses = TRUE;
+		} else if (strcmp(a, "--dump-seal") == 0) {
+			dump_seal = TRUE;
 		} else {
 			nargv[nargc++] = a;
 		}
@@ -742,6 +746,12 @@ main(int argc, char **argv)
 
 	if (print)
 		print_details();
+
+	/* If requested, dump parsed .SEAL configuration and exit (debug) */
+	if (dump_seal) {
+		seal_registry_dump(stdout);
+		return 0;
+	}
 
 	mark_special(".SILENT", OPT_s, N_SILENT);
 	mark_special(".IGNORE", OPT_i, N_IGNORE);

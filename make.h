@@ -185,10 +185,12 @@ enum {
 #define domake    (opts & OPT_make)
 
 // A name.  This represents a file, either to be made, or pre-existing.
+struct seal_config;
 struct name {
 	struct name *n_next;	// Next in the list of names
 	char *n_name;			// Called
 	struct rule *n_rule;	// Rules to build this (prerequisites/commands)
+	struct seal_config *n_seal; // SEAL config attached to this target (nullable)
 	struct timespec n_tim;	// Modification time of this name
 	uint16_t n_flag;		// Info about the name
 };
