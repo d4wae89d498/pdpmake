@@ -1,3 +1,10 @@
+Preface: This fork adds an opt-in build provenance manifest system
+named SEAL to pdpmake. The goal is to enable emitting a small,
+machine-readable manifest describing build actions without changing
+the default behavior of existing Makefiles.  This commit implements
+Phase 1: the CLI flags and scaffolding needed to emit an initially
+empty manifest when requested.
+
 ### Public domain POSIX make
 
 This is an implementation of [POSIX make](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/make.html).

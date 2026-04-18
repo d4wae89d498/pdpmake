@@ -366,3 +366,10 @@ void freefiles(struct file *fp);
 int is_valid_target(const char *name);
 void pragmas_from_env(void);
 void pragmas_to_env(void);
+
+/* SEAL CLI options (phase 1 scaffolding) */
+extern char *seal_manifest_path;
+extern char *seal_verify_lock_path;
+extern char *seal_mode;
+extern char *seal_missing;
+extern bool seal_redact_witnesses;

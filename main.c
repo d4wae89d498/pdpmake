@@ -20,12 +20,20 @@
  *  -t  Touch files instead of making them
  */
 #include "make.h"
+#include "seal/manifest.h"
 
 uint32_t opts;
 const char *myname;
 const char *makefile;
 struct file *makefiles;
 struct cmd *curr_cmd;
+#if 1
+char *seal_manifest_path = NULL;
+char *seal_verify_lock_path = NULL;
+char *seal_mode = NULL;
+char *seal_missing = NULL;
+bool seal_redact_witnesses = FALSE;
+#endif
 #if ENABLE_FEATURE_MAKE_POSIX_2024
 char *numjobs = NULL;
 #endif
@@ -86,6 +94,14 @@ usage(int exit_code)
 	"  https://pubs.opengroup.org/onlinepubs/9699919799.2018edition/utilities/make.html\n");
 # endif
 #endif
+
+	fprintf(fp, "\nSEAL options (phase 1):\n"
+		"  --manifest=PATH        Emit an initially empty manifest to PATH\n"
+		"  --verify-lock=PATH     Verify against lockfile PATH (stub)\n"
+		"  --seal-mode=MODE       observe|strict-env|strict (default: observe)\n"
+		"  --seal-missing=MODE    error|warn (default: error)\n"
+		"  --redact-witnesses     Do not capture hostname/username/abs paths\n"
+		);
 	exit(exit_code);
 }
 
@@ -427,6 +443,68 @@ update_makeflags(void)
 }
 
 static void
+process_long_options(int *pargc, char ***pargv)
+{
+	int argc = *pargc;
+	char **argv = *pargv;
+	char **nargv = xmalloc((argc + 1) * sizeof(char *));
+	int nargc = 0;
+
+	nargv[nargc++] = argv[0];
+	for (int i = 1; i < argc; ++i) {
+		char *a = argv[i];
+		if (strncmp(a, "--manifest=", 11) == 0) {
+			free(seal_manifest_path);
+			seal_manifest_path = xstrdup(a + 11);
+		} else if (strcmp(a, "--manifest") == 0) {
+			if (i + 1 < argc) {
+				free(seal_manifest_path);
+				seal_manifest_path = xstrdup(argv[++i]);
+			} else {
+				usage(2);
+			}
+		} else if (strncmp(a, "--verify-lock=", 14) == 0) {
+			free(seal_verify_lock_path);
+			seal_verify_lock_path = xstrdup(a + 14);
+		} else if (strcmp(a, "--verify-lock") == 0) {
+			if (i + 1 < argc) {
+				free(seal_verify_lock_path);
+				seal_verify_lock_path = xstrdup(argv[++i]);
+			} else {
+				usage(2);
+			}
+		} else if (strncmp(a, "--seal-mode=", 12) == 0) {
+			free(seal_mode);
+			seal_mode = xstrdup(a + 12);
+		} else if (strcmp(a, "--seal-mode") == 0) {
+			if (i + 1 < argc) {
+				free(seal_mode);
+				seal_mode = xstrdup(argv[++i]);
+			} else {
+				usage(2);
+			}
+		} else if (strncmp(a, "--seal-missing=", 15) == 0) {
+			free(seal_missing);
+			seal_missing = xstrdup(a + 15);
+		} else if (strcmp(a, "--seal-missing") == 0) {
+			if (i + 1 < argc) {
+				free(seal_missing);
+				seal_missing = xstrdup(argv[++i]);
+			} else {
+				usage(2);
+			}
+		} else if (strcmp(a, "--redact-witnesses") == 0) {
+			seal_redact_witnesses = TRUE;
+		} else {
+			nargv[nargc++] = a;
+		}
+	}
+	nargv[nargc] = NULL;
+	*pargc = nargc;
+	*pargv = nargv;
+}
+
+static void
 make_handler(int sig)
 {
 	signal(sig, SIG_DFL);
@@ -564,7 +642,9 @@ main(int argc, char **argv)
 	}
 
 	// Process options from the command line
-	opts |= process_options(argc, argv, FALSE);
+	/* Extract long options for SEAL (phase 1) before getopt parsing. */
+	process_long_options(&argc, &argv);
+	ops |= process_options(argc, argv, FALSE);
 	argv += optind;
 
 	init_signal(SIGHUP);
@@ -702,7 +782,13 @@ main(int argc, char **argv)
 		estat = make(firstname, 0);
 	}
 
-#if ENABLE_FEATURE_CLEAN_UP
+	/* Emit an initially-empty manifest if requested (phase 1 behavior). */
+	if (seal_manifest_path) {
+		/* Use the seal helper to emit a minimal JSON manifest. */
+		seal_emit_empty_manifest(seal_manifest_path);
+	}
+
+	#if ENABLE_FEATURE_CLEAN_UP
 # if ENABLE_FEATURE_MAKE_POSIX_2024
 	free((void *)numjobs);
 # endif
