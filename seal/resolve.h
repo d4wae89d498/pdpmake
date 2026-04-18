@@ -10,6 +10,9 @@ struct seal_tool_info {
     char *realpath; /* realpath of resolved */
     char sha256[65];
     struct seal_elf_info elf;
+    /* Resolved DT_NEEDED library paths (malloc'd strings) */
+    char **lib_paths;
+    int lib_count;
 };
 
 struct seal_tool_info *seal_resolve_tool(const char *name);

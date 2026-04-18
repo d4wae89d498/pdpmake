@@ -15,7 +15,7 @@ static char *manifest_path = NULL;
 
 /* Simple in-memory manifest structures */
 struct s_input { char *path; char sha256[65]; struct s_input *next; };
-struct s_exec { char *name; char *resolved; char *realpath; char sha256[65]; char *build_id; struct s_exec *next; };
+struct s_exec { char *name; char *resolved; char *realpath; char sha256[65]; char *build_id; struct s_input *libs; struct s_exec *next; };
 struct s_target { char *name; char action_digest[65]; struct s_input *inputs; struct s_exec *execs; char *out_sha; long out_size; struct s_target *next; };
 
 static struct s_target *targets_head = NULL;
@@ -139,12 +139,21 @@ static struct s_exec *collect_execs_for_target(const char *tname) {
             while ((tok = seal_tokstr(&p))) {
                 struct seal_tool_info *ti = seal_resolve_tool(tok);
                 struct s_exec *se = calloc(1, sizeof(*se));
-                se->name = strdup(tok);
+                se->name = xstrdup(tok);
                 if (ti) {
-                    se->resolved = ti->resolved ? strdup(ti->resolved) : NULL;
-                    se->realpath = ti->realpath ? strdup(ti->realpath) : NULL;
+                    se->resolved = ti->resolved ? xstrdup(ti->resolved) : NULL;
+                    se->realpath = ti->realpath ? xstrdup(ti->realpath) : NULL;
                     strncpy(se->sha256, ti->sha256, sizeof(se->sha256));
-                    se->build_id = ti->elf.build_id ? strdup(ti->elf.build_id) : NULL;
+                    se->build_id = ti->elf.build_id ? xstrdup(ti->elf.build_id) : NULL;
+                    /* copy resolved library paths and compute their sha256 */
+                    for (int li = 0; li < ti->lib_count; ++li) {
+                        const char *libpath = ti->lib_paths[li];
+                        struct s_input *lin = calloc(1, sizeof(*lin));
+                        lin->path = xstrdup(libpath);
+                        if (seal_sha256_file(libpath, lin->sha256) != 0)
+                            lin->sha256[0] = '\0';
+                        lin->next = se->libs; se->libs = lin;
+                    }
                     seal_free_tool_info(ti);
                 }
                 se->next = head; head = se;
@@ -176,12 +185,21 @@ static void build_determinants_cbor(struct cbuf *c, struct s_input *inputs, stru
     int ne = 0; for (struct s_exec *e = execs; e; e = e->next) ++ne;
     cbor_start_array(c, ne);
     for (struct s_exec *e = execs; e; e = e->next) {
-        cbor_start_map(c, 5);
+        cbor_start_map(c, 6);
         cbor_put_text(c, "name"); cbor_put_text(c, e->name);
         cbor_put_text(c, "resolved"); cbor_put_text(c, e->resolved ? e->resolved : "");
         cbor_put_text(c, "real"); cbor_put_text(c, e->realpath ? e->realpath : "");
         cbor_put_text(c, "sha256"); cbor_put_text(c, e->sha256[0] ? e->sha256 : "");
         cbor_put_text(c, "build_id"); cbor_put_text(c, e->build_id ? e->build_id : "");
+        /* libs */
+        cbor_put_text(c, "libs");
+        int nlib = 0; for (struct s_input *l = e->libs; l; l = l->next) ++nlib;
+        cbor_start_array(c, nlib);
+        for (struct s_input *l = e->libs; l; l = l->next) {
+            cbor_start_map(c, 2);
+            cbor_put_text(c, "path"); cbor_put_text(c, l->path);
+            cbor_put_text(c, "sha256"); cbor_put_text(c, l->sha256[0] ? l->sha256 : "");
+        }
     }
 }
 
