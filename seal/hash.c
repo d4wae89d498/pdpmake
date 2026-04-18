@@ -1,4 +1,4 @@
-#include "seal/hash.h"
+#include "hash.h"
 
 void
 seal_hash_init(void)

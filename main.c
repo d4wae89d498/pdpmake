@@ -644,7 +644,7 @@ main(int argc, char **argv)
 	// Process options from the command line
 	/* Extract long options for SEAL (phase 1) before getopt parsing. */
 	process_long_options(&argc, &argv);
-	ops |= process_options(argc, argv, FALSE);
+	opts |= process_options(argc, argv, FALSE);
 	argv += optind;
 
 	init_signal(SIGHUP);
