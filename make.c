@@ -2,6 +2,7 @@
  * Do the actual making for make
  */
 #include "make.h"
+#include "seal/exec.h"
 
 struct name *target;
 
@@ -99,8 +100,29 @@ docmds(struct name *np, struct cmd *cp)
 			char *cmd = !signore IF_FEATURE_MAKE_EXTENSIONS(&& posix) ?
 							xconcat3("set -e;", q, "") : q;
 
+			/* SEAL: record pre-action determinants and optionally verify lock */
 			target = np;
-			status = system(cmd);
+			if (seal_manifest_path || seal_verify_lock_path) {
+				seal_record_action_pre(np->n_name);
+				if (seal_verify_lock_path) {
+					char dig[65];
+					if (seal_get_action_digest(np->n_name, dig)) {
+						if (!seal_check_verify_lock(np->n_name, dig)) {
+							error("verify-lock mismatch for %s", np->n_name);
+							exit(3);
+						}
+					}
+				}
+			}
+			/* Use SEAL execution helper in strict modes to control env */
+			extern char *seal_mode;
+			int use_seal_exec = seal_mode && (strcmp(seal_mode, "strict") == 0 || strcmp(seal_mode, "strict-env") == 0);
+			if (use_seal_exec) {
+				#include "seal/exec.h"
+				status = seal_run_shell(cmd, np);
+			} else {
+				status = system(cmd);
+			}
 			if (!signore IF_FEATURE_MAKE_EXTENSIONS(&& posix))
 				free(cmd);
 			// If this command was being run to create an include file
@@ -142,6 +164,10 @@ docmds(struct name *np, struct cmd *cp)
 					}
 					exit(2);
 				}
+			}
+			/* SEAL: record post-action outputs */
+			if (seal_manifest_path || seal_verify_lock_path) {
+				seal_record_action_post(np->n_name);
 			}
 			target = NULL;
 		}

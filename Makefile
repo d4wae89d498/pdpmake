@@ -6,7 +6,8 @@ PREFIX = /usr/local
 BINDIR = $(PREFIX)/bin
 MANDIR = $(PREFIX)/share/man
 
-OBJS = check.o input.o macro.o main.o make.o modtime.o rules.o target.o utils.o seal/manifest.o seal/hash.o seal/config.o
+OBJS = check.o input.o macro.o main.o make.o modtime.o rules.o target.o utils.o seal/manifest.o seal/hash.o seal/config.o seal/resolve.o seal/elf.o seal/env.o seal/exec.o
+CFLAGS += -I.
 
 make: $(OBJS)
 	$(CC) $(LDFLAGS) -o make $(OBJS)

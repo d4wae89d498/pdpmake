@@ -1,0 +1,200 @@
+# Tâche : forker pdpmake pour ajouter un système de manifeste de provenance
+
+## Contexte
+
+pdpmake (https://github.com/rdrn-org/pdpmake) est une implémentation POSIX make
+minimale par Rich Felker. Je forke ce projet pour y ajouter un système de
+manifeste de build inspiré de SLSA/in-toto, baptisé **SEAL**. Le but est la
+traçabilité reproductible de la supply chain logicielle depuis un make standard,
+sans imposer de langage de build nouveau.
+
+## Invariants non-négociables
+
+1. **Zéro friction sur l'existant.** Un Makefile sans directive `.SEAL:` et
+   sans flag `--manifest` doit se comporter *exactement* comme pdpmake non
+   modifié : mêmes sorties, mêmes codes de retour, même timing d'ordre, même
+   comportement de `-j`. La suite de tests POSIX existante de pdpmake doit
+   passer à 100 % sans modification.
+
+2. **POSIX strict.** Pas d'extensions GNU make. Le parseur reste POSIX-2024.
+
+3. **Opt-in total.** Toute la logique SEAL est activée par flag CLI
+   (`--manifest=FILE`, `--verify-lock=FILE`, `--seal-mode=MODE`). Sans flag,
+   le code SEAL n'est jamais exécuté (pas juste inerte : pas exécuté).
+
+4. **Compilable sans dépendances externes.** SHA-256 et BLAKE3 sont inclus
+   vendored (ou derrière un `#ifdef` qui dégrade proprement). Pas de libssl,
+   pas de libsodium obligatoire.
+
+## Plan en 5 phases
+
+### Phase 1 — Scaffolding et CLI
+
+- Ajouter les flags suivants au parseur d'options :
+  - `--manifest=PATH` : émettre le manifeste JSON à PATH après build
+  - `--verify-lock=PATH` : vérifier que les action_digest correspondent au lockfile PATH, abort sinon
+  - `--seal-mode={observe,strict-env,strict}` : mode d'hermétisme (défaut: observe)
+  - `--seal-missing={error,warn}` : comportement si tool/lib déclaré introuvable (défaut: error)
+  - `--redact-witnesses` : ne pas capturer hostname/username/paths absolus personnels
+
+- Créer `seal/` avec squelette des modules :
+  - `seal/manifest.{c,h}` — structure en mémoire et sérialisation JSON canonique
+  - `seal/hash.{c,h}` — SHA-256 vendored (commencer par ça, BLAKE3 plus tard)
+  - `seal/resolve.{c,h}` — résolution PATH et LD_LIBRARY_PATH
+  - `seal/env.{c,h}` — capture et filtrage d'environnement
+  - `seal/elf.{c,h}` — parseur ELF minimal (DT_NEEDED, build-id, PT_INTERP)
+
+- Garder ces modules derrière `#ifdef SEAL_ENABLED` au début, définir ce symbole
+  par défaut une fois que ça compile.
+
+**Livrable phase 1** : `pdpmake --manifest=/tmp/m.json` sur un Makefile trivial
+produit un JSON vide mais valide, et un Makefile sans flag est bit-identique au
+comportement upstream.
+
+### Phase 2 — Parsing de `.SEAL`
+
+- Dans le parseur de pdpmake (chercher la fonction qui gère les targets
+  spéciaux comme `.POSIX`, `.SUFFIXES`, `.PHONY`), ajouter la reconnaissance de :
+  - `.SEAL:` — bloc global
+  - `.SEAL.<target>:` — bloc par règle (le nom de target est ce qui suit le
+    premier point). Attention au parsing : `.SEAL.foo.o` doit matcher le target
+    `foo.o`, pas un suffix rule.
+
+- Les lignes indentées par TAB sous un bloc SEAL ne sont PAS exécutées comme
+  recettes. Les parser comme directives clé:valeur. Clés reconnues en v1 :
+  `tool:`, `lib:`, `env:`, `ignore-env:`, `mode:`, `witness-strict:`.
+
+- Valeurs : listes séparées par espaces, potentiellement multi-lignes via
+  continuation `\`. Les substitutions de variables make (`$(FOO)`) doivent
+  fonctionner dans ces lignes.
+
+- Stocker la config SEAL parsée dans une structure `struct seal_config` attachée
+  à chaque target (globale = target sentinelle).
+
+**Livrable phase 2** : parser accepte les blocs `.SEAL`, les restitue via un
+flag de debug `--dump-seal`, et un Makefile avec `.SEAL` malformé produit une
+erreur de parse claire avec numéro de ligne.
+
+### Phase 3 — Résolution et capture
+
+- Implémenter `seal_resolve_tool(name, path_env)` qui applique les règles
+  `execvp` en refusant les entrées PATH vides ou relatives, renvoie
+  `{logical_path, real_path, sha256, elf_info}`.
+
+- Implémenter `seal_resolve_lib(name, ld_library_path)` qui applique les règles
+  ld.so : LD_LIBRARY_PATH puis parse de `/etc/ld.so.cache` (format documenté
+  dans glibc/elf/cache.c) puis `/lib`, `/usr/lib`, `/lib64`, `/usr/lib64`.
+
+- Parser ELF minimal : lire l'en-tête, trouver `PT_INTERP`, énumérer `DT_NEEDED`,
+  extraire `NT_GNU_BUILD_ID` si présent. Ne PAS exécuter le binaire (pas de
+  `ldd`). Voir `elf.h` pour les structures.
+
+- Erreurs de résolution : en mode `observe` → warning stderr + manifeste marque
+  `"resolved": false`. En mode `strict-env`/`strict` → erreur dure,
+  exit code 3, message diagnostique suggérant le paquet probable.
+
+**Livrable phase 3** : sur un Makefile avec `.SEAL:` déclarant `tool: cc`,
+`pdpmake --manifest=/tmp/m.json --dry-run` résout et hashe cc + toutes ses
+DT_NEEDED transitives, écrit le résultat dans m.json.
+
+### Phase 4 — Exécution tracée et hashing des I/O
+
+- Juste avant chaque `execve` de recette (chercher la fonction qui fork+exec
+  les shells de recette dans pdpmake, probablement dans `run.c` ou équivalent) :
+  - En mode `observe` : laisser l'env parent passer tel quel
+  - En mode `strict-env` : construire un `envp` minimal (PATH, HOME, USER,
+    LOGNAME, SHELL, TMPDIR + tout ce qui est dans `env:` du SEAL applicable).
+    Forcer LANG=C.UTF-8, LC_ALL=C.UTF-8, TZ=UTC, umask 022.
+  - En mode `strict` : idem strict-env + bloquer les execve hors tools
+    déclarés (via LD_AUDIT ou ptrace selon dispo ; acceptable en v1 de
+    logger les violations sans bloquer).
+
+- Après exécution réussie de la recette, hasher chaque sortie (cible de la
+  règle) et chaque prérequis. Calculer l'`action_digest` comme :
+  `SHA256(canonical_json({rule_hash, sorted_inputs, toolchain, env_filtered, platform}))`.
+
+- Capture des témoins (pas dans le digest) : `uname(2)`, `/proc/cpuinfo` (juste
+  CPUID + microcode version), `/etc/os-release`, hash de `libc.so.6` (qui EST
+  dans le digest en tant que toolchain, mais aussi en témoin avec sa version
+  lisible).
+
+**Livrable phase 4** : le manifeste final contient pour chaque target
+reconstruite un `action_digest`, des `determinants`, des `witnesses`.
+Deux builds sur la même machine dans le même état produisent le même
+`action_digest`.
+
+### Phase 5 — Mode lockfile et vérification
+
+- `--verify-lock=FILE` : avant d'exécuter une recette, calculer l'`action_digest`
+  attendu (en hashant ce qu'il y a dans le répertoire de travail sans exécuter
+  la recette), comparer à l'entrée correspondante du lockfile. Mismatch =
+  erreur dure avec diff des champs qui diffèrent.
+
+- Format lockfile = sous-ensemble du manifeste : uniquement les
+  `action_digest` et les déterminants, pas les témoins.
+
+- `--write-lock=FILE` : après un build réussi, écrire le lockfile correspondant.
+
+**Livrable phase 5** : flux complet `make --write-lock=L.lock` puis
+`make clean && make --verify-lock=L.lock` passe, et modifier un seul octet
+d'une source fait échouer le verify avec message précis.
+
+## Structure CBOR du manifeste (indicative)
+
+```json
+{
+  "schema_version": "seal/v1",
+  "build_id": "uuid-v7",
+  "makefile_hash": "sha256:...",
+  "targets": {
+    "parser.o": {
+      "action_digest": "sha256:...",
+      "determinants": {
+        "rule_hash_raw": "sha256:...",
+        "rule_hash_expanded": "sha256:...",
+        "inputs": [{"path": "parser.c", "sha256": "..."}],
+        "toolchain": {
+          "executables": [{
+            "name": "cc",
+            "resolved": "/usr/bin/cc",
+            "real": "/usr/bin/gcc-13",
+            "sha256": "...",
+            "build_id": "...",
+            "needed": [{"name": "libc.so.6", "resolved": "/lib/.../libc.so.6", "sha256": "..."}]
+          }],
+          "libc": {"impl": "glibc", "version": "2.39", "sha256": "..."}
+        },
+        "env": {"CC": "cc", "CFLAGS": "-O2 -Wall", "SOURCE_DATE_EPOCH": "1700000000"},
+        "platform": {"arch_triple": "x86_64-linux-gnu"}
+      },
+      "witnesses": {
+        "kernel": {"release": "6.6.0-generic", "version": "...", "sysname": "Linux"},
+        "cpu": {"vendor": "GenuineIntel", "family": 6, "model": 158, "microcode": "0xf4"},
+        "os_release": {"id": "debian", "version_id": "12"},
+        "hostname": "builder-01",
+        "timestamp_utc": "2026-04-18T12:00:00Z"
+      },
+      "output": {"path": "parser.o", "sha256": "...", "size_bytes": 12345}
+    }
+  }
+}
+```
+
+Utiliser un encodage CBOR déterministe/canonical pour le hashing, pas un
+pretty-print JSON.
+
+## Style et contraintes de code
+
+- C99 strict, `-Wall -Wextra -Wpedantic` sans warning.
+- Pas de `malloc` sans `free` correspondant. Valgrind clean.
+- Nouveaux fichiers dans `seal/`. Modifications minimales du code pdpmake
+  existant — idéalement seulement dans `main.c` (CLI), le parseur (reconnaître
+  `.SEAL`), et la fonction d'exécution (hook avant/après execve).
+- Pas de dépendance à glibc spécifiquement : le code doit compiler avec musl.
+
+## Première étape concrète
+
+Commence par la phase 1 uniquement. Fork le repo, ajoute les flags CLI qui ne
+font rien d'autre qu'être reconnus, crée les fichiers `seal/*.{c,h}` avec
+stubs, mets à jour le Makefile de build pour les inclure. Vérifie que
+`make && make test` passe à 100 %. Propose-moi ce patch avant de continuer.

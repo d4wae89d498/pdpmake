@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  
+  <!-- Body -->
+  <ellipse cx="256" cy="300" rx="140" ry="100" fill="#2c3e50"/>
+  
+  <!-- Head -->
+  <circle cx="256" cy="180" r="90" fill="#2c3e50"/>
+  
+  <!-- Eyes -->
+  <circle cx="225" cy="160" r="10" fill="#ffffff"/>
+  <circle cx="287" cy="160" r="10" fill="#ffffff"/>
+  <circle cx="225" cy="160" r="5" fill="#000000"/>
+  <circle cx="287" cy="160" r="5" fill="#000000"/>
+  
+  <!-- Nose -->
+  <ellipse cx="256" cy="190" rx="12" ry="8" fill="#000000"/>
+  
+  <!-- Whiskers -->
+  <line x1="180" y1="190" x2="240" y2="190" stroke="#000" stroke-width="2"/>
+  <line x1="180" y1="200" x2="240" y2="200" stroke="#000" stroke-width="2"/>
+  <line x1="272" y1="190" x2="332" y2="190" stroke="#000" stroke-width="2"/>
+  <line x1="272" y1="200" x2="332" y2="200" stroke="#000" stroke-width="2"/>
+  
+  <!-- Flippers -->
+  <ellipse cx="160" cy="330" rx="40" ry="20" fill="#2c3e50" transform="rotate(-20 160 330)"/>
+  <ellipse cx="352" cy="330" rx="40" ry="20" fill="#2c3e50" transform="rotate(20 352 330)"/>
+  
+  <!-- Tail -->
+  <ellipse cx="256" cy="400" rx="50" ry="20" fill="#2c3e50"/>
+</svg>

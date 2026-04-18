@@ -1,3 +1,5 @@
+#ifndef MAKE_H
+#define MAKE_H
 /*
  * Include header for make
  */
@@ -375,3 +377,5 @@ extern char *seal_verify_lock_path;
 extern char *seal_mode;
 extern char *seal_missing;
 extern bool seal_redact_witnesses;
+
+#endif /* MAKE_H */

@@ -35,6 +35,7 @@ char *seal_mode = NULL;
 char *seal_missing = NULL;
 bool seal_redact_witnesses = FALSE;
 bool dump_seal = FALSE;
+char *seal_write_lock_path = NULL;
 #endif
 #if ENABLE_FEATURE_MAKE_POSIX_2024
 char *numjobs = NULL;
@@ -499,6 +500,16 @@ process_long_options(int *pargc, char ***pargv)
 			seal_redact_witnesses = TRUE;
 		} else if (strcmp(a, "--dump-seal") == 0) {
 			dump_seal = TRUE;
+			} else if (strncmp(a, "--write-lock=", 13) == 0) {
+				free(seal_write_lock_path);
+				seal_write_lock_path = xstrdup(a + 13);
+			} else if (strcmp(a, "--write-lock") == 0) {
+				if (i + 1 < argc) {
+					free(seal_write_lock_path);
+					seal_write_lock_path = xstrdup(argv[++i]);
+				} else {
+					usage(2);
+				}
 		} else {
 			nargv[nargc++] = a;
 		}
@@ -684,6 +695,19 @@ main(int argc, char **argv)
 	// Read built-in rules
 	input(NULL, 0);
 
+	/* Initialize SEAL if requested */
+	if (seal_manifest_path) {
+		seal_start(seal_manifest_path);
+	}
+	if (seal_verify_lock_path) {
+		seal_load_lockfile(seal_verify_lock_path);
+	}
+	if (seal_write_lock_path) {
+		/* ensure manifest is also started so action digests are computed */
+		if (!seal_manifest_path)
+			seal_start(NULL);
+	}
+
 	shell = get_shell();
 	setmacro("SHELL", shell, 4);
 	free((void *)shell);
@@ -792,10 +816,12 @@ main(int argc, char **argv)
 		estat = make(firstname, 0);
 	}
 
-	/* Emit an initially-empty manifest if requested (phase 1 behavior). */
+	/* Write SEAL manifest or lockfile if requested */
 	if (seal_manifest_path) {
-		/* Use the seal helper to emit a minimal JSON manifest. */
-		seal_emit_empty_manifest(seal_manifest_path);
+		seal_write_manifest();
+	}
+	if (seal_write_lock_path) {
+		seal_write_lockfile(seal_write_lock_path);
 	}
 
 	#if ENABLE_FEATURE_CLEAN_UP
