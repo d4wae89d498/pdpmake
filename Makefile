@@ -1,6 +1,6 @@
 # Makefile for make!
 .POSIX:
-.PHONY: install uninstall test clean
+.PHONY: install uninstall test clean examples
 
 PREFIX = /usr/local
 BINDIR = $(PREFIX)/bin
@@ -29,3 +29,11 @@ test: make
 
 clean:
 	rm -f $(OBJS) make
+
+examples:
+	@echo "SEAL example available in examples/seal"
+	@echo "Build pdpmake first: make"
+	@echo "Try the example using the built pdpmake binary:" \
+		"cd examples/seal && ../../make -s a.out --manifest=test.cbor && python3 -m cbor2.tool -p test.cbor"
+	@echo "Or stream to decoder (suppresses command echo with -s):" \
+		"cd examples/seal && ../../make -s a.out --manifest=/dev/stdout | base64 -w0 | python3 -m cbor2.tool --decode -"
