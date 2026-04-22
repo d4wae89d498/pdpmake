@@ -89,6 +89,10 @@ static struct s_target *get_target(const char *name) {
 /* Compute inputs (prereqs) for a target: caller must free returned list via free */
 static struct s_input *collect_inputs_for_target(const char *tname) {
     struct s_input *head = NULL;
+    if (!tname) {
+        fprintf(stderr, "[SEAL ERROR] collect_inputs_for_target called with NULL target\n");
+        return NULL;
+    }
     /* find name struct */
     extern struct name *namehead[];
     /* Look through hash table to find matching name */
@@ -233,6 +237,10 @@ int seal_get_action_digest(const char *target, char out[65]) {
 }
 
 void seal_record_action_pre(const char *target) {
+    if (!target) {
+        fprintf(stderr, "[SEAL ERROR] seal_record_action_pre called with NULL target\n");
+        return;
+    }
     struct s_target *t = get_target(target);
     if (!t->inputs) t->inputs = collect_inputs_for_target(target);
     if (!t->execs) t->execs = collect_execs_for_target(target);

@@ -2,11 +2,11 @@
 # Build a small program and demonstrate a .SEAL block that declares the
 # toolchain and environment variables to capture.
 
-a.out: a.c
-	.SEAL
+.SEAL:
 		tool: cc
 		lib: libc.so.6
 		env: CC CFLAGS
+a.out: a.c
 	cc a.c -o a.out
 
 .PHONY: clean

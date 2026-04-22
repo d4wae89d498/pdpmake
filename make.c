@@ -102,7 +102,9 @@ docmds(struct name *np, struct cmd *cp)
 
 			/* SEAL: record pre-action determinants and optionally verify lock */
 			target = np;
-			if (seal_manifest_path || seal_verify_lock_path) {
+				if (seal_manifest_path || seal_verify_lock_path) {
+				/* debug: print the target name being passed into SEAL */
+				fprintf(stderr, "[SEAL DEBUG] seal_record_action_pre called with np=%p name=%s\n", (void *)np, np && np->n_name ? np->n_name : "(null)");
 				seal_record_action_pre(np->n_name);
 				if (seal_verify_lock_path) {
 					char dig[65];
